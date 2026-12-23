@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 
 import aiohttp
 from aiogram import Bot, Dispatcher, types
-from aiogram.filters import CommandStart
+from aiogram.filters import Command, CommandStart
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -24,6 +24,8 @@ logging.basicConfig(level=logging.INFO)
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 
+USER_LANG_PREF: dict[int, bool] = {}
+
 URL_REGEX = re.compile(r"https?://[^\s<>\"']+|www\.[^\s<>\"']+")
 PHISHING_KEYWORDS = [
     "tiktok-verify",
@@ -36,7 +38,11 @@ PHISHING_KEYWORDS = [
 ]
 
 def is_russian(user: types.User | None) -> bool:
-    return bool(user and user.language_code and user.language_code.startswith("ru"))
+    if not user:
+        return False
+    if user.id in USER_LANG_PREF:
+        return USER_LANG_PREF[user.id]
+    return bool(user.language_code and user.language_code.startswith("ru"))
 
 def check_local_phishing(url: str, ru: bool) -> str | None:
     parsed = urlparse(url if url.startswith("http") else f"http://{url}")
@@ -111,15 +117,29 @@ async def check_virustotal(url: str, ru: bool) -> dict:
     )
     return {"error": timeout_msg}
 
+@dp.message(Command("en"))
+async def cmd_en(message: types.Message):
+    if ALLOWED_IDS and message.from_user.id not in ALLOWED_IDS:
+        return
+    USER_LANG_PREF[message.from_user.id] = False
+    await message.answer("🇬🇧 Language switched to English! Send me any link to scan.")
+
+@dp.message(Command("ru"))
+async def cmd_ru(message: types.Message):
+    if ALLOWED_IDS and message.from_user.id not in ALLOWED_IDS:
+        return
+    USER_LANG_PREF[message.from_user.id] = True
+    await message.answer("🇷🇺 Язык переключён на русский! Пришлите ссылку для проверки.")
+
 @dp.message(CommandStart())
 async def cmd_start(message: types.Message):
     if ALLOWED_IDS and message.from_user.id not in ALLOWED_IDS:
         return
     ru = is_russian(message.from_user)
     text = (
-        "🛡 Бот проверки ссылок готов!\nПерешлите мне любое сообщение или ссылку — я проверю её на фишинг и вирусы."
+        "🛡 Бот проверки ссылок готов!\nПерешлите мне любое сообщение или ссылку — я проверю её на фишинг и вирусы.\n\n(Сменить язык: /en или /ru)"
         if ru
-        else "🛡 Link Security Bot is ready!\nForward me any message or link — I will scan it for phishing and malware."
+        else "🛡 Link Security Bot is ready!\nForward me any message or link — I will scan it for phishing and malware.\n\n(Switch language: /en or /ru)"
     )
     await message.answer(text)
 
